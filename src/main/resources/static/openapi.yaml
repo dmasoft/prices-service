@@ -1,0 +1,131 @@
+openapi: 3.0.3
+info:
+  title: Prices API
+  description: Consulta de la tarifa y el precio final aplicables a un producto de una cadena en una fecha.
+  version: 1.0.0
+servers:
+  - url: /
+tags:
+  - name: Prices
+paths:
+  /v1/prices/applicable:
+    get:
+      tags: [Prices]
+      operationId: getApplicablePrice
+      summary: Obtiene el precio aplicable
+      description: >-
+        Si varias tarifas coinciden en la fecha indicada, se aplica la de mayor prioridad.
+      parameters:
+        - name: applicationDate
+          in: query
+          required: true
+          description: >-
+            Fecha y hora local de aplicación en formato ISO-8601 sin zona horaria
+            (yyyy-MM-dd'T'HH:mm[:ss]). Se rechazan los valores con offset.
+          schema:
+            type: string
+            format: local-date-time
+          example: "2020-06-14T16:00:00"
+        - name: productId
+          in: query
+          required: true
+          description: Identificador del producto.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          example: 35455
+        - name: brandId
+          in: query
+          required: true
+          description: Identificador de la cadena (1 = ZARA).
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          example: 1
+      responses:
+        "200":
+          description: Precio aplicable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicablePrice"
+        "400":
+          description: Algún parámetro falta o no es válido.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: "productId: must be greater than or equal to 1"
+                instance: /v1/prices/applicable
+        "404":
+          description: No hay precio aplicable para la fecha, el producto y la cadena indicados.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+              example:
+                type: about:blank
+                title: Not Found
+                status: 404
+                detail: No applicable price for product 35455 and brand 1 at 2019-01-01T00:00
+                instance: /v1/prices/applicable
+components:
+  schemas:
+    ApplicablePrice:
+      type: object
+      required: [productId, brandId, priceList, startDate, endDate, price, currency]
+      properties:
+        productId:
+          type: integer
+          format: int64
+          example: 35455
+        brandId:
+          type: integer
+          format: int64
+          example: 1
+        priceList:
+          type: integer
+          format: int32
+          description: Identificador de la tarifa aplicada.
+          example: 2
+        startDate:
+          type: string
+          format: local-date-time
+          description: Inicio de aplicación de la tarifa (incluido).
+          example: "2020-06-14T15:00:00"
+        endDate:
+          type: string
+          format: local-date-time
+          description: Fin de aplicación de la tarifa (incluido).
+          example: "2020-06-14T18:30:00"
+        price:
+          type: number
+          description: Precio final (PVP).
+          example: 25.45
+        currency:
+          type: string
+          description: Código de moneda ISO 4217.
+          example: EUR
+    ProblemDetail:
+      type: object
+      description: Error según RFC 7807.
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri

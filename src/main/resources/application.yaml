@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: prices-service
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  mvc:
+    format:
+      date-time: iso
+  web:
+    locale: en
+    locale-resolver: fixed
+
+springdoc:
+  enable-default-api-docs: false
+  swagger-ui:
+    url: /openapi.yaml
