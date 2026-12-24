@@ -33,8 +33,10 @@ mvn test
 | `PriceTest` | Unitario, dominio | Solape con distinta prioridad, desempates, lista vacía |
 | `FindApplicablePriceServiceTest` | Unitario, caso de uso | Precio encontrado y no encontrado |
 | `PriceRepositoryAdapterTest` | Integración, JPA + H2 | Mapeo, filtros y límites del rango de fechas |
-| `PriceApiE2ETest` | E2E, MockMvc | Los 5 casos del enunciado, 404, 400, idioma de los errores, contrato y Swagger UI |
-| `UnexpectedErrorE2ETest` | E2E, servidor HTTP real | Un error inesperado devuelve 500 sin stack trace ni detalles internos |
+| `PriceApiE2ETest` | E2E, RestAssured | Los 5 casos del enunciado, 404, 400, idioma de los errores, contrato y Swagger UI |
+| `UnexpectedErrorE2ETest` | E2E, RestAssured | Un error inesperado devuelve 500 sin stack trace ni detalles internos |
+
+Los tests E2E arrancan la aplicación en un puerto libre y le hacen peticiones HTTP reales.
 
 Los 5 casos del enunciado (producto 35455, cadena 1):
 
@@ -155,14 +157,13 @@ Los mensajes de error salen siempre en inglés, sin depender del idioma del serv
 | `spring-boot-starter-data-jpa` | Adaptador de persistencia |
 | `springdoc-openapi-starter-webmvc-ui` | Swagger UI |
 | `h2` (runtime) | Base de datos en memoria |
-| `spring-boot-starter-test` (test) | JUnit 5, AssertJ y MockMvc |
+| `spring-boot-starter-test` (test) | JUnit 5, AssertJ y Mockito |
+| `rest-assured` (test) | Tests E2E por HTTP |
 | `openapi-generator-maven-plugin` (build) | Genera código desde el contrato; no va en el artefacto final |
 
 ## Fuera de alcance, deliberadamente
 
 - **Lombok y MapStruct:** los records y dos métodos de mapeo hacen el trabajo.
-- **RestAssured:** MockMvc ya viene con Spring Boot y recorre la aplicación completa, salvo el servidor HTTP. El test
-  del 500, que sí lo necesita, usa `TestRestTemplate`, también incluido.
 - **docker-compose:** hay un único contenedor y ningún servicio externo.
 - **ArchUnit:** con este tamaño, los límites entre capas se revisan a simple vista. Sería lo primero que añadiría al crecer.
 - **Caché, seguridad, métricas y migraciones (Flyway):** necesarias en producción, pero no las pide el enunciado.

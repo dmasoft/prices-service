@@ -1,31 +1,31 @@
 package com.dmasoft.prices.infrastructure.rest;
 
+import static io.restassured.RestAssured.given;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.not;
 
-import java.util.Locale;
+import io.restassured.http.ContentType;
+import io.restassured.response.ValidatableResponse;
+import io.restassured.specification.RequestSpecification;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.ResultActions;
 
-@SpringBootTest
-@AutoConfigureMockMvc
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 class PriceApiE2ETest {
 
     private static final String PATH = "/v1/prices/applicable";
 
-    @Autowired
-    private MockMvc mockMvc;
+    @LocalServerPort
+    private int port;
 
     @ParameterizedTest(name = "Test {index}: {0} -> price list {1}, {2} EUR")
     @CsvSource({
@@ -35,19 +35,20 @@ class PriceApiE2ETest {
             "2020-06-15T10:00:00, 3, 30.50, 2020-06-15T00:00:00, 2020-06-15T11:00:00",
             "2020-06-16T21:00:00, 4, 38.95, 2020-06-15T16:00:00, 2020-12-31T23:59:59"
     })
-    void returnsTheApplicablePrice(
-            String date, int priceList, String price, String startDate, String endDate) throws Exception {
-        request(date, "35455", "1")
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.productId").value(35455))
-                .andExpect(jsonPath("$.brandId").value(1))
-                .andExpect(jsonPath("$.priceList").value(priceList))
-                .andExpect(jsonPath("$.startDate").value(startDate))
-                .andExpect(jsonPath("$.endDate").value(endDate))
-                .andExpect(jsonPath("$.currency").value("EUR"))
-                // Raw text: JsonPath would read a double and hide a lost decimal (35.5 instead of 35.50)
-                .andExpect(content().string(containsString("\"price\":" + price)));
+    void returnsTheApplicablePrice(String date, int priceList, String price, String startDate, String endDate) {
+        String body = requestPrice(date, "35455", "1")
+                .statusCode(200)
+                .contentType(ContentType.JSON)
+                .body("productId", equalTo(35455))
+                .body("brandId", equalTo(1))
+                .body("priceList", equalTo(priceList))
+                .body("startDate", equalTo(startDate))
+                .body("endDate", equalTo(endDate))
+                .body("currency", equalTo("EUR"))
+                .extract().asString();
+
+        // Raw text: JsonPath would read a float and hide a lost decimal (35.5 instead of 35.50)
+        assertThat(body).contains("\"price\":" + price + ",");
     }
 
     @ParameterizedTest
@@ -56,14 +57,14 @@ class PriceApiE2ETest {
             "2020-06-14T10:00:00, 99999, 1",
             "2020-06-14T10:00:00, 35455, 2"
     })
-    void returns404WhenNoPriceApplies(String date, String productId, String brandId) throws Exception {
-        request(date, productId, brandId)
-                .andExpect(status().isNotFound())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.title").value("Not Found"))
-                .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.detail").value(containsString("product " + productId)))
-                .andExpect(jsonPath("$.instance").value(PATH));
+    void returns404WhenNoPriceApplies(String date, String productId, String brandId) {
+        requestPrice(date, productId, brandId)
+                .statusCode(404)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE)
+                .body("title", equalTo("Not Found"))
+                .body("status", equalTo(404))
+                .body("detail", containsString("product " + productId))
+                .body("instance", equalTo(PATH));
     }
 
     @ParameterizedTest
@@ -75,60 +76,65 @@ class PriceApiE2ETest {
             "2020-06-14T10:00:00,       abc,   1,   productId",
             "2020-06-14T10:00:00,       35455, -1,  brandId"
     })
-    void returns400WhenAParameterIsInvalid(
-            String date, String productId, String brandId, String invalidParameter) throws Exception {
-        expectBadRequest(request(date, productId, brandId), invalidParameter);
+    void returns400WhenAParameterIsInvalid(String date, String productId, String brandId, String invalidParameter) {
+        expectBadRequest(requestPrice(date, productId, brandId), invalidParameter);
     }
 
     @Test
-    void returns400WhenAParameterIsMissing() throws Exception {
+    void returns400WhenAParameterIsMissing() {
         expectBadRequest(
-                mockMvc.perform(get(PATH).param("applicationDate", "2020-06-14T10:00:00").param("productId", "35455")),
+                request().queryParam("applicationDate", "2020-06-14T10:00:00").queryParam("productId", "35455")
+                        .when().get(PATH).then(),
                 "brandId");
     }
 
+    @Test
+    void reportsValidationErrorsInEnglishWhateverTheClientLanguage() {
+        request().header("Accept-Language", "es")
+                .queryParam("applicationDate", "2020-06-14T10:00:00")
+                .queryParam("productId", "0")
+                .queryParam("brandId", "1")
+                .when().get(PATH).then()
+                .statusCode(400)
+                .body("detail", equalTo("productId: must be greater than or equal to 1"));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"/openapi.yaml", "/swagger-ui/index.html"})
-    void publishesTheContractAndSwaggerUi(String path) throws Exception {
-        mockMvc.perform(get(path)).andExpect(status().isOk());
+    @ValueSource(strings = {"/openapi.yaml", "/swagger-ui.html"})
+    void publishesTheContractAndSwaggerUi(String path) {
+        request().when().get(path).then().statusCode(200);
     }
 
     @Test
-    void reportsValidationErrorsInEnglishWhateverTheClientLanguage() throws Exception {
-        mockMvc.perform(get(PATH)
-                        .locale(Locale.forLanguageTag("es"))
-                        .param("applicationDate", "2020-06-14T10:00:00")
-                        .param("productId", "0")
-                        .param("brandId", "1"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("productId: must be greater than or equal to 1"));
-    }
-
-    @Test
-    void swaggerUiLoadsTheContract() throws Exception {
-        mockMvc.perform(get("/v3/api-docs/swagger-config"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.url").value("/openapi.yaml"));
+    void swaggerUiLoadsTheContract() {
+        request().when().get("/v3/api-docs/swagger-config").then()
+                .statusCode(200)
+                .body("url", equalTo("/openapi.yaml"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"/v3/api-docs", "/v3/api-docs.yaml"})
-    void doesNotPublishAGeneratedContract(String path) throws Exception {
-        mockMvc.perform(get(path)).andExpect(status().isNotFound());
+    void doesNotPublishAGeneratedContract(String path) {
+        request().when().get(path).then().statusCode(404);
     }
 
-    private ResultActions request(String date, String productId, String brandId) throws Exception {
-        return mockMvc.perform(get(PATH)
-                .param("applicationDate", date)
-                .param("productId", productId)
-                .param("brandId", brandId));
+    private RequestSpecification request() {
+        return given().port(port);
     }
 
-    private static void expectBadRequest(ResultActions response, String invalidParameter) throws Exception {
-        response.andExpect(status().isBadRequest())
-                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.detail").value(containsString(invalidParameter)))
-                .andExpect(jsonPath("$.trace").doesNotExist());
+    private ValidatableResponse requestPrice(String date, String productId, String brandId) {
+        return request()
+                .queryParam("applicationDate", date)
+                .queryParam("productId", productId)
+                .queryParam("brandId", brandId)
+                .when().get(PATH).then();
+    }
+
+    private static void expectBadRequest(ValidatableResponse response, String invalidParameter) {
+        response.statusCode(400)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE)
+                .body("status", equalTo(400))
+                .body("detail", containsString(invalidParameter))
+                .body("$", not(hasKey("trace")));
     }
 }
